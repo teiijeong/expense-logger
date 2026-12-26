@@ -51,9 +51,6 @@ def load_settings():
 # ---------------------------------------------------------------------------
 # 1. Parsing
 # ---------------------------------------------------------------------------
-# >>> STANDARD_COLUMNS, to_iso_date, standardize, the four
-# >>> parsers, find_header_line, PARSERS, detect_bank, parse_file
- 
 STANDARD_COLUMNS = ["date", "account", "raw_description", "amount", "direction"]
 
 def to_iso_date(text):
@@ -78,7 +75,7 @@ def standardize(dates, descriptions, signed_amounts, account, purchase_sign):
                     +1 if it writes them as positive (Amex)
 
     Rules:
-      * date      -> use Q1
+      * date      -> use to_iso_date
       * amount    -> abs(value), as a float
       * direction -> "debit" if the value has the SAME sign as a purchase,
                      otherwise "credit"
@@ -196,9 +193,8 @@ def parse_file(path):
 # ---------------------------------------------------------------------------
 # 2. Deduplication
 # ---------------------------------------------------------------------------
-# >>> make_hash_key, sha256_hex, GROUP_COLUMNS,
-# >>> add_occurrence_index, add_hashes, combine_and_filter
- 
+# Uses raw description instead of cleaned merchant name to make hash key. Cleaned merchant name changes when the function changes,
+# so it will create a new hash for an old transaction and be added again on the ledger.
 def make_hash_key(date, amount, raw_description, account, occurrence_index):
     """Return the text we will feed to SHA-256.
 
@@ -281,6 +277,7 @@ def add_hashes(df):
     return copy
 
 def combine_and_filter(parsed_files, existing_hashes):
+    # Files hashed before combining. A purchase that appears in two overlapping files would be logged twice.
     """Return one DataFrame of net-new rows.
 
     parsed_files:    a list of DataFrames, ONE PER CSV FILE, straight from
@@ -322,11 +319,6 @@ def combine_and_filter(parsed_files, existing_hashes):
 # ---------------------------------------------------------------------------
 # 3. Cleaning & categorization
 # ---------------------------------------------------------------------------
-# >>> all the rule tables, ZELLE_PATTERN, clean_merchant,
-# >>> has_word, match_category, match_non_spending, match_zelle, categorize,
-# >>> add_categories
- 
-
 # Rule tables
  
 # Payment processors that put their own name in front of the merchant's.
@@ -334,7 +326,7 @@ PREFIXES = ["AplPay ", "SQ *", "TST*", "DD *", "PY *", "SNACK*", "UEP*", "PAR*",
             "PAYPAL *", "POS DEBIT"]
 
 # Junk at the END of a description, removed one after another in this order.
-# (Given. In a regex, $ means "end of text" and \s means "a space".)
+# (In a regex, $ means "end of text" and \s means "a space".)
 JUNK_PATTERNS = [
     r"\s*(?:CA|NJ|NY|WA)$",                                        # state
     r"\s*(?i:SAN FRANCISCO|BERKELEY|MOUNTAIN VIEW|EMERYVILLE|SAUSALITO|SALINAS)$",  # city
@@ -366,7 +358,7 @@ INCOME_PHRASES = {
 # Could be several categories, needs manual review.
 AMBIGUOUS_WORDS = ["VENMO", "CASH APP", "AMAZON", "TARGET", "WALMART", "COSTCO", "ATM"]
 
-# Keyword -> category. Checked second, top to bottom. First match wins, so put specific names above general ones.
+# Keyword -> category. First match wins, so put specific names above general ones.
 KEYWORDS = {
     "UBER EATS": "Food",
     "DOORDASH": "Food",
@@ -449,7 +441,7 @@ def clean_merchant(raw_description):
 
 # Helper
 def has_word(text, word):
-    """(Given, read it.) True if word appears in text as a WHOLE word,
+    """True if word appears in text as a WHOLE word,
     ignoring case. \\b means "word boundary".
 
     >>> has_word("BofA ATM withdrawal", "ATM")
@@ -485,10 +477,6 @@ def match_category(text):
 
 def match_prefix(raw_description):
     """Return the category if the prefix is in the uppercase description. None if nothing matches.
-
-    >>> categorize("SNACK* PIN PIN 555-55550100 CA", "debit")
-    ('Expense', 'Food', '')
-
     """
 
     text = raw_description.upper()
@@ -565,11 +553,11 @@ def match_zelle(raw_description, direction):
     match = ZELLE_PATTERN.search(raw_description)
     if match is None:
         return None
-    type = "Expense" if direction == "debit" else "Reimbursement"
+    tx_type = "Expense" if direction == "debit" else "Reimbursement"
     category = "Other"
     if match["memo"]:
         category = match_category(match["memo"]) or "Other"
-    return (type, category, "REVIEW")
+    return (tx_type, category, "REVIEW")
 
 
 def categorize(raw_description, direction):
@@ -594,6 +582,8 @@ def categorize(raw_description, direction):
     ('Expense', 'Food', '')
     >>> categorize("QWERTY ZXCV BERKELEY CA", "debit")
     ('Expense', 'Other', 'REVIEW')
+    >>> categorize("SNACK* PIN PIN 555-55550100 CA", "debit")
+        ('Expense', 'Food', '')
     """
 
     non_spending = match_non_spending(raw_description, direction)
