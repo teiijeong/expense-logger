@@ -377,6 +377,7 @@ KEYWORDS = {
     "DH NOODLES": "Food",
     "CHAHALO": "Food",
     "VEO": "Transportation",
+    "FOGO DE CHAO": "Food",
     "HEYTEA": "Food",
     "IMPRESSION OF LANZHOU": "Food",
     "GYPSY'S": "Food",
@@ -387,7 +388,10 @@ KEYWORDS = {
     "MARUGAME UDON": "Food",
     "IMM THAI": "Food",
     "TRADER JOE": "Groceries",
-    "COFFEE": "Food"
+    "COFFEE": "Food",
+    "ICE CREAM": "Food",
+    "CAFE": "Food",
+    "RESTAURANT": "Food"
 }
 
 # Prefix in the RAW description -> category. Used only if no merchant rule matches.
