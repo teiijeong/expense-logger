@@ -42,12 +42,12 @@ Requires Python 3.11 or newer.
    pip install -r requirements.txt
    ```
 2. In Google Cloud, enable the Google Sheets API, create a service account, and download its JSON key into the project folder as `credentials.json`.
-3. In your Google Sheet, create a tab named `Ledger` with the headers listed under [Ledger columns](#ledger-columns) in row 1. Share the sheet as Editor with the `client_email` address from `credentials.json`.
+3. [Make a copy of the Google Sheets template](https://docs.google.com/spreadsheets/d/1YBuigTv4P13DM9E5CIw_JquEbx0ewv29t4VhhVduiIg/copy). Share **your copy** as Editor with the `client_email` address from `credentials.json`. Keep the headers in the `Ledger` tab as they are, because the script checks them before writing.
 4. Copy `.env.example` to `.env` and fill it in:
 
    | Variable | Value |
    | --- | --- |
-   | `SPREADSHEET_ID` | The part of the sheet's URL between `/d/` and `/edit` |
+   | `SPREADSHEET_ID` | The part of your copy's URL between `/d/` and `/edit` |
    | `GOOGLE_CREDENTIALS_PATH` | Path to the key file, such as `credentials.json` |
    | `WORKSHEET_NAME` | Name of the tab to write to (optional, defaults to `Ledger`) |
 
