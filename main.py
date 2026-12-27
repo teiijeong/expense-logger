@@ -344,6 +344,7 @@ TRANSFER_PHRASES = [
     "RECURRING FROM CHK",
     "PAYMENT TO CRD",               # BofA Debit side
     "SCHEDULED PAYMENT TO ACCT",
+    "PAYMENT   THANK YOU"           # US Bank side
 ]
 
 INVESTMENT_PHRASES = ["FIDELITY"]
