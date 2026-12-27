@@ -139,7 +139,7 @@ def chase_debit(path):
 def usbank_credit(path):
 
     df = pd.read_csv(path, thousands=",")
-    df["Date"] = pd.to_datetime(df["Date"], format="%Y-%m-%d").dt.strftime("%m/%d/%Y"
+    df["Date"] = pd.to_datetime(df["Date"], format="%Y-%m-%d").dt.strftime("%m/%d/%Y")
     return standardize(df["Date"], df["Name"], df["Amount"], "US Bank Credit", -1)
 
 # Helper
