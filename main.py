@@ -164,7 +164,7 @@ PARSERS = {
     "bofa_debit": {"signature": "Date,Description,Amount,Running Bal.", "parse": bofa_debit},
     "chase_debit": {"signature": "Details,Posting Date,Description", "parse": chase_debit},
     "amex_bcp": {"signature": "Date,Description,Amount,Extended Details", "parse": amex_bcp},
-    "usbank_credit": {"signature": "Date,Transaction,Name", "parse": usbank_credit}
+    "usbank_credit": {"signature": '"Date","Transaction","Name"', "parse": usbank_credit},
 }
 
 
