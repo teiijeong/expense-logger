@@ -109,8 +109,6 @@ def standardize(dates, descriptions, signed_amounts, account, purchase_sign):
 # Parsers for each bank
 
 def bofa_ccr(path):
-    """BofA Customized Cash Rewards (credit card).
-    """
 
     df = pd.read_csv(path, thousands=",")
     return standardize(df["Posted Date"], df["Payee"], df["Amount"], "BofA CCR", -1)
@@ -118,8 +116,7 @@ def bofa_ccr(path):
 
 
 def amex_bcp(path):
-    """Amex Blue Cash Preferred (credit card).
-
+    """
     Watch the sign: Amex writes purchases as POSITIVE numbers.
     """
 
@@ -128,8 +125,6 @@ def amex_bcp(path):
 
 
 def bofa_debit(path):
-    """BofA checking account.
-    """
 
     header = find_header_line(path, PARSERS["bofa_debit"]["signature"])
     df = pd.read_csv(path, thousands=",", skiprows=header).dropna(subset="Amount")
@@ -137,11 +132,15 @@ def bofa_debit(path):
 
 
 def chase_debit(path):
-    """Chase checking account.
-    """
 
     df = pd.read_csv(path, thousands=",", index_col=False)
     return standardize(df["Posting Date"], df["Description"], df["Amount"], "Chase Debit", -1)
+
+def usbank_credit(path):
+
+    df = pd.read_csv(path, thousands=",")
+    df["Date"] = pd.to_datetime(df["Date"], format="%Y-%m-%d").dt.strftime("%m/%d/%Y"
+    return standardize(df["Date"], df["Name"], df["Amount"], "US Bank Credit", -1)
 
 # Helper
 def find_header_line(path, signature, max_lines=15):
@@ -164,7 +163,8 @@ PARSERS = {
     "bofa_ccr": {"signature": "Posted Date,Reference Number", "parse": bofa_ccr},
     "bofa_debit": {"signature": "Date,Description,Amount,Running Bal.", "parse": bofa_debit},
     "chase_debit": {"signature": "Details,Posting Date,Description", "parse": chase_debit},
-    "amex_bcp": {"signature": "Date,Description,Amount,Extended Details", "parse": amex_bcp}
+    "amex_bcp": {"signature": "Date,Description,Amount,Extended Details", "parse": amex_bcp},
+    "usbank_credit": {"signature": "Date,Transaction,Name", "parse": usbank_credit}
 }
 
 
