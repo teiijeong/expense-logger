@@ -424,8 +424,7 @@ KEYWORDS = {
     "COFFEE": "Food",
     "ICE CREAM": "Food",
     "CAFE": "Food",
-    "RESTAURANT": "Food",
-}
+    "RESTAURANT": "Food"
 }
 
 # Prefix in the RAW description -> category. Used only if no merchant rule matches.
