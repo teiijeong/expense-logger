@@ -361,7 +361,6 @@ AMBIGUOUS_WORDS = ["VENMO", "CASH APP", "AMAZON", "TARGET", "WALMART", "COSTCO",
 
 # Keyword -> category. First match wins, so put specific names above general ones.
 KEYWORDS = {
-    KEYWORDS = {
     # --- Specific stores: add new ones in this part ---
 
     # Food
