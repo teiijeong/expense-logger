@@ -619,7 +619,7 @@ def categorize(raw_description, direction):
     >>> categorize("QWERTY ZXCV BERKELEY CA", "debit")
     ('Expense', 'Other', 'REVIEW')
     >>> categorize("SNACK* PIN PIN 555-55550100 CA", "debit")
-        ('Expense', 'Food', '')
+    ('Expense', 'Food', '')
     """
 
     non_spending = match_non_spending(raw_description, direction)
