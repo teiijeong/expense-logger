@@ -361,38 +361,71 @@ AMBIGUOUS_WORDS = ["VENMO", "CASH APP", "AMAZON", "TARGET", "WALMART", "COSTCO",
 
 # Keyword -> category. First match wins, so put specific names above general ones.
 KEYWORDS = {
+    KEYWORDS = {
+    # --- Specific stores: add new ones in this part ---
+
+    # Food
     "UBER EATS": "Food",
     "DOORDASH": "Food",
     "CHIPOTLE": "Food",
     "PANDA EXPRESS": "Food",
     "CANES": "Food",
-    "UBER": "Transportation",
-    "COMCAST": "Utilities",
-    "PGANDE": "Utilities",
     "SHAKE SHACK": "Food",
+    "IN-N-OUT": "Food",
+    "MCDONALD'S": "Food",
+    "DAIRY QUEEN": "Food",
     "EIGHT GRAMS": "Food",
-    "PAYRANGE MOBILE": "Utilities",
-    "WALGREEN": "Shopping",
-    "WALGREENS": "Shopping",
-    "TARGET": "Shopping",
     "DH NOODLES": "Food",
     "CHAHALO": "Food",
-    "VEO": "Transportation",
     "FOGO DE CHAO": "Food",
     "HEYTEA": "Food",
     "IMPRESSION OF LANZHOU": "Food",
     "GYPSY'S": "Food",
-    "IN-N-OUT": "Food",
     "SHENG KEE": "Food",
-    "Cal Performances": "Entertainment",
     "INSOMNIA COOKIES": "Food",
     "MARUGAME UDON": "Food",
     "IMM THAI": "Food",
+    "DOOKKI": "Food",
+    "SUL & BEANS": "Food",
+
+    # Groceries
     "TRADER JOE": "Groceries",
+    "WEEE": "Groceries",
+
+    # Transportation
+    "UBER": "Transportation",
+    "LYFT": "Transportation",
+    "VEO": "Transportation",
+
+    # Shopping
+    "WALGREEN": "Shopping",
+    "WALGREENS": "Shopping",
+    "TARGET": "Shopping",
+    "BESTBUY": "Shopping",
+
+    # Utilities
+    "COMCAST": "Utilities",
+    "PGANDE": "Utilities",
+    "PAYRANGE MOBILE": "Utilities",
+
+    # Entertainment
+    "CAL PERFORMANCES": "Entertainment",
+
+    # --- General words: keep these last ---
+    "ESPORT": "Entertainment",
+    "PARKING": "Transportation",
+    "HOT POT": "Food",
+    "MALA": "Food",
+    "CHANG FEN": "Food",
+    "DONUTS": "Food",
+    "SUSHI": "Food",
+    "SHAWARMA": "Food",
+    "TACOS": "Food",
     "COFFEE": "Food",
     "ICE CREAM": "Food",
     "CAFE": "Food",
-    "RESTAURANT": "Food"
+    "RESTAURANT": "Food",
+}
 }
 
 # Prefix in the RAW description -> category. Used only if no merchant rule matches.
