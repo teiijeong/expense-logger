@@ -4,6 +4,7 @@ Usage:
     python main.py              parse inputs/, preview, ask [y/n], write to the Ledger
     python main.py --dry-run    preview only: writes nothing and moves nothing
     python main.py --test-auth  only check that .env and the Google Sheet are set up
+    python main.py --no-claude  use only the keyword rules, don't call the Claude API
 """
  
 import argparse
@@ -12,6 +13,8 @@ import os
 import re
 import shutil
 import string
+import json
+import anthropic
 from datetime import datetime
 from pathlib import Path
  
@@ -26,6 +29,7 @@ from dotenv import load_dotenv
 PROJECT_DIR = Path(__file__).resolve().parent
 INPUT_DIR = PROJECT_DIR / "inputs"
 ARCHIVE_DIR = INPUT_DIR / "archive"
+CACHE_PATH = PROJECT_DIR / "merchant_cache.json"
  
 # Ledger columns A-K, in order. The sheet's header row must match exactly.
 LEDGER_COLUMNS = ["date", "month", "account", "merchant", "amount", "type",
@@ -277,7 +281,7 @@ def add_hashes(df):
     return copy
 
 def combine_and_filter(parsed_files, existing_hashes):
-    # Files hashed before combining. A purchase that appears in two overlapping files would be logged twice.
+    # Files hashed before combining. Otherwise, a purchase that appears in two overlapping files would be logged twice.
     """Return one DataFrame of net-new rows.
 
     parsed_files:    a list of DataFrames, ONE PER CSV FILE, straight from
@@ -347,7 +351,7 @@ TRANSFER_PHRASES = [
     "PAYMENT   THANK YOU"           # US Bank side
 ]
 
-INVESTMENT_PHRASES = ["FIDELITY"]
+INVESTMENT_PHRASES = ["FIDELITY", "FID BKG SVC"]
 
 # phrase -> Income category
 INCOME_PHRASES = {
@@ -415,7 +419,6 @@ KEYWORDS = {
     "PARKING": "Transportation",
     "HOT POT": "Food",
     "MALA": "Food",
-    "CHANG FEN": "Food",
     "DONUTS": "Food",
     "SUSHI": "Food",
     "SHAWARMA": "Food",
@@ -670,7 +673,243 @@ def add_categories(df):
     copy["category"] = [tup[1] for tup in results]
     copy["status"] = [tup[2] for tup in results]
     return copy
- 
+
+# ---------------------------------------------------------------------------
+# Claude categorization (optional): only for stores no rule matched
+# ---------------------------------------------------------------------------
+CLAUDE_MODEL = "claude-haiku-5-5"
+
+# Dollars per million tokens: https://platform.claude.com/docs/en/about-claude/pricing
+INPUT_PRICE, OUTPUT_PRICE = 0.10, 0.50
+
+# Categories that Claude can use
+CLAUDE_CATEGORIES = ["Food", "Groceries", "Transportation", "Shopping",
+                     "Entertainment", "Utilities"]
+
+# Rows containing one of these words are never sent to Claude.
+PRIVATE_WORDS = ["ZELLE", "TRANSFER", "CHK", "SAV", "CHECK", "CONFIRMATION",
+                 "APPLE CASH", "WIRE", "PAYMENT"]
+
+# The JSON shape Claude's reply must follow.
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "merchant": {"type": "string"},
+                    "category": {"type": "string", "enum": CLAUDE_CATEGORIES + ["unsure"]},
+                },
+                "required": ["merchant", "category"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["answers"],
+    "additionalProperties": False,
+}
+
+def needs_claude(row):
+    """Return True if this row should be sent to Claude. row is a dict.
+
+    >>> row = {"type": "Expense", "category": "Other", "status": "REVIEW",
+    ...        "merchant": "Blue Heron Books", "raw_description": "SQ *BLUE HERON BOOKS CA"}
+    >>> needs_claude(row)
+    True
+    >>> needs_claude({**row, "category": "Food", "status": ""})     # a rule matched
+    False
+    >>> needs_claude({**row, "type": "Reimbursement"})
+    False
+    >>> needs_claude({**row, "raw_description": "Zelle payment to PAT LEE JPM000"})
+    False
+    >>> needs_claude({**row, "raw_description": "AMAZON MKTPL*AB12"})   # ambiguous store
+    False
+    >>> needs_claude({**row, "merchant": "Acct Xx0000"})
+    False
+    """
+
+    if row["type"] != "Expense" or row["category"] != "Other" or row["status"] != "REVIEW":
+        return False
+    for word in PRIVATE_WORDS + AMBIGUOUS_WORDS:
+        if has_word(row["raw_description"], word):
+            return False
+    if re.search(r"\d{4,}", row["merchant"]):
+        return False
+    return True
+
+
+def build_prompt(names):
+    """Return the instructions and store names we send to Claude.
+
+    >>> prompt = build_prompt(["Blue Heron Books", "Zorp"])
+    >>> "Blue Heron Books\\nZorp" in prompt
+    True
+    >>> "unsure" in prompt
+    True
+    """
+
+    name_list = "\n".join(names)
+
+    return (
+        "These are store names from a college student's card statement. Most of them are restaurants, cafes, boba or dessert shops. Pick one category for each name.\n\n"
+
+        "Definition of each category:\n"
+        "- Food: Restaurants, cafes, boba or dessert shops.\n"
+        "- Groceries: Supermarkets.\n"
+        "- Transportation: Airplane tickets, parking, rideshare, public transit, gas.\n"
+        "- Shopping: Drugstores, electronics, books.\n"
+        "- Entertainment: Concert tickets, recreational activities.\n"
+        "- Utilities: Electricity, wifi, laundry.\n\n"
+
+        "Rules:\n"
+        "- If a store sells several kinds of things, pick what a student would most likely buy there.\n"
+        "- Names may be cut off or include extra bits like a city. Work out the likely store, but ignore the extra bits.\n"
+        "- In your answer, copy each name exactly as given, even if it's cut off.\n"
+        "- If you don't recognize the store and the name gives no clear clue, answer \"unsure\". Don't pick Food just because it is the most common.\n\n"
+
+        f"Store names:\n{name_list}"
+    )
+
+
+def clean_answers(data, names):
+    """Turn Claude's reply into {merchant: category}, keeping only good answers.
+
+    >>> data = {"answers": [{"merchant": "Blue Heron Books", "category": "Shopping"},
+    ...                     {"merchant": "Zorp", "category": "unsure"},
+    ...                     {"merchant": "Never Asked", "category": "Food"},
+    ...                     {"merchant": "Bad Category", "category": "Rent"}]}
+    >>> clean_answers(data, ["Blue Heron Books", "Zorp", "Bad Category"])
+    {'Blue Heron Books': 'Shopping', 'Zorp': 'unsure'}
+    """
+
+    answers = {}
+    for answer in data["answers"]:
+        if answer["merchant"] in names:
+            if answer["category"] in CLAUDE_CATEGORIES + ["unsure"]:
+                answers[answer["merchant"]] = answer["category"]
+    return answers
+
+
+def ask_claude(client, names):
+    """Ask Claude about all the names in one request. Return {merchant: category}.
+    """
+
+    response = client.messages.create(model=CLAUDE_MODEL,
+                                      max_tokens=16000,
+                                      messages=[{"role": "user", "content": build_prompt(names)}],
+                                      output_config={"effort":"low",
+                                                     "format": {"type": "json_schema", "schema": ANSWER_SCHEMA}})
+    print_usage(response)
+    if response.stop_reason != "end_turn":
+        raise RuntimeError(f"stopped early: {response.stop_reason}")
+    for block in response.content:
+        if block.type == "text":
+            data = block.text
+            return clean_answers(json.loads(data), names)
+    raise RuntimeError("no text in the reply")
+
+
+# ---------------------------------------------------------------------------
+# Client 
+# ---------------------------------------------------------------------------
+def make_client():
+    """Return a Claude client, or None if there's no key in .env.
+
+    The key is optional, so someone who clones this repo can use the rules
+    alone, without a Claude account. Anyone who adds a key pays with their own.
+    """
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        print("No ANTHROPIC_API_KEY in .env: using only the rules.")
+        return None
+    return anthropic.Anthropic(timeout=60)      # reads ANTHROPIC_API_KEY itself
+
+
+def print_usage(response):
+    """Print how many tokens a request used and roughly what it cost."""
+    used = response.usage
+    cost = (used.input_tokens * INPUT_PRICE + used.output_tokens * OUTPUT_PRICE) / 1_000_000
+    print(f"Claude: {used.input_tokens} input + {used.output_tokens} output tokens, "
+          f"about ${cost:.5f}")
+
+
+def ask_claude_safely(client, names):
+    """Like ask_claude, but return {} if anything goes wrong, so that a failed
+    request never stops the import. (The client already retries short outages.)
+    """
+    try:
+        return ask_claude(client, names)
+    except anthropic.AuthenticationError:
+        problem = "the API key was rejected, check ANTHROPIC_API_KEY in .env"
+    except anthropic.APIConnectionError:
+        problem = "couldn't reach the API"
+    except anthropic.APIStatusError as error:
+        problem = f"API error: {error.message}"
+    except (RuntimeError, ValueError) as error:     # unusable or broken reply
+        problem = str(error)
+    print(f"Claude step skipped ({problem}). Those rows stay REVIEW.")
+    return {}
+
+
+def load_cache(path):
+    """Return the saved {merchant: category} answers, or {} if there are none."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def save_cache(path, answers):
+    """Save the answers as readable JSON. To undo a wrong one, delete its line,
+    or add the store to KEYWORDS, because rules always run first."""
+    path.write_text(json.dumps(answers, indent=2, sort_keys=True, ensure_ascii=False),
+                    encoding="utf-8")
+
+
+
+def apply_answers(df, answers):
+    """Return a copy of df with Claude's categories filled in.
+    """
+
+    copy = df.copy()
+
+    categories, statuses, notes = [], [], []
+
+    for row in copy.to_dict("records"):
+        category = answers.get(row["merchant"])
+        if needs_claude(row) and category in CLAUDE_CATEGORIES:
+            categories.append(category)
+            statuses.append("")
+            notes.append("Claude")
+        else:
+            categories.append(row["category"])
+            statuses.append(row["status"])
+            notes.append("")
+
+    copy["category"] = categories
+    copy["status"] = statuses
+    copy["notes"] = notes
+
+    return copy
+
+
+def categorize_with_claude(df, client, cache_path):
+    """Fill in unmatched store purchases from saved answers, then from Claude.
+    """
+
+    saved = load_cache(cache_path)
+
+    need_categorization = sorted({
+        row["merchant"]
+        for row in df.to_dict("records")
+        if needs_claude(row) and row["merchant"] not in saved})
+
+    if need_categorization and client is not None:
+        print(f"Asking Claude about {len(need_categorization)} stores: {', '.join(need_categorization)}")
+        saved.update(ask_claude_safely(client, need_categorization))
+        save_cache(cache_path, saved)
+
+    return apply_answers(df, saved)
+
+
 # ---------------------------------------------------------------------------
 # 4. Google Sheets
 # ---------------------------------------------------------------------------
@@ -735,7 +974,7 @@ def build_rows(df):
             row["type"],
             row["category"],
             row["status"],
-            "",                             # notes: yours to fill in
+            row.get("notes", ""),           # "Claude" if Claude chose the category
             as_text(row["hash"]),
             as_text(row["raw_description"]),
         ]
@@ -808,6 +1047,8 @@ def main():
                             help="preview only: write nothing, move nothing")
     arg_parser.add_argument("--test-auth", action="store_true",
                             help="only check access to the Google Sheet")
+    arg_parser.add_argument("--no-claude", action="store_true",
+                            help="use only the rules, don't call the Claude API")
     args = arg_parser.parse_args()
  
     if args.test_auth:
@@ -835,6 +1076,8 @@ def main():
  
     new_rows = combine_and_filter(parsed_files, existing_hashes)
     new_rows = add_categories(new_rows).sort_values("date", kind="stable")
+    if not args.no_claude:
+        new_rows = categorize_with_claude(new_rows, make_client(), CACHE_PATH)
     duplicate_count = sum(len(df) for df in parsed_files) - len(new_rows)
     print_summary(new_rows, duplicate_count)
  
